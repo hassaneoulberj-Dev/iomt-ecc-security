@@ -60,3 +60,8 @@ Consulter `VALIDATION.md` pour les vérifications effectuées et leurs limites.
 
 Confirmer l’année académique, choisir l’interface à mettre en avant, ajouter des captures et convenir de la licence avec le coauteur. Aucun choix de licence n’est imposé dans cette préparation.
 Les documents, présentations, références et anciennes archives sont conservés hors du dépôt, dans les dossiers voisins de la copie organisée. Leur contenu et leurs droits de diffusion restent à examiner.
+
+
+## Contributions
+
+Pour signaler un problème ou proposer une amélioration, consulter le [guide de contribution](CONTRIBUTING.md), qui détaille les vérifications propres à ce projet.
