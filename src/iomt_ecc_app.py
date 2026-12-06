@@ -260,29 +260,30 @@ class ECCCrypto:
             "enc_time_ms":      round(elapsed, 3),
             "plaintext_len":    len(pt_bytes),
             "ciphertext_len":   len(ciphertext),
-            "_raw": {
-                "eph_key": ephemeral_key,
-                "nonce":   nonce,
-                "tag":     tag,
-                "ct":      ciphertext,
-            }
         }
 
     # ── Déchiffrement ECIES ──────────────────────────────────────────────────
     def decrypt(self, enc_result: dict) -> dict:
         """
         Déchiffre un paquet ECIES avec la clé privée du destinataire.
+        Seules les données transmises sont utilisées : clé éphémère PUBLIQUE (PEM),
+        nonce, tag et texte chiffré. La clé éphémère privée n'est jamais conservée.
+        Lève cryptography.exceptions.InvalidTag si le paquet a été modifié.
         """
         if not self.private_key:
             raise RuntimeError("Clé privée non disponible.")
 
         t0 = time.perf_counter()
-        raw = enc_result["_raw"]
+        eph_pub = serialization.load_pem_public_key(
+            enc_result["ephemeral_pub_pem"].encode(), backend=self.backend)
+        if not isinstance(eph_pub, EllipticCurvePublicKey) or eph_pub.curve.name != self.curve.name:
+            raise ValueError("Clé éphémère incompatible avec la courbe du destinataire.")
+        nonce = bytes.fromhex(enc_result["nonce_hex"])
+        tag = bytes.fromhex(enc_result["tag_hex"])
+        ciphertext = base64.b64decode(enc_result["ciphertext_b64"])
 
-        # Recalcul du secret partagé côté destinataire
-        shared_secret = self.private_key.exchange(
-            ECDH(), raw["eph_key"].public_key()
-        )
+        # Recalcul du secret partagé côté destinataire : S = k · R
+        shared_secret = self.private_key.exchange(ECDH(), eph_pub)
 
         # Re-dérivation de la clé AES
         hkdf = HKDF(
@@ -294,20 +295,20 @@ class ECCCrypto:
         )
         aes_key = hkdf.derive(shared_secret)
 
-        # Déchiffrement AES-GCM
+        # Déchiffrement AES-GCM (le tag authentifie le message)
         decryptor = Cipher(
             algorithms.AES(aes_key),
-            modes.GCM(raw["nonce"], raw["tag"]),
+            modes.GCM(nonce, tag),
             backend=self.backend
         ).decryptor()
 
-        plaintext = (decryptor.update(raw["ct"]) + decryptor.finalize()).decode("utf-8")
+        plaintext = (decryptor.update(ciphertext) + decryptor.finalize()).decode("utf-8")
         elapsed = (time.perf_counter() - t0) * 1000
 
         return {
             "decrypted_text": plaintext,
             "dec_time_ms":    round(elapsed, 3),
-            "verified":       (plaintext == enc_result["plaintext"]),
+            "verified":       (plaintext == enc_result.get("plaintext")),
         }
 
 # =============================================================================
@@ -484,7 +485,7 @@ class IPFSSimulator:
 
         # Simulation CID v0 : préfixe multihash (0x1220) + hash SHA256
         multihash = bytes([0x12, 0x20]) + sha256
-        cid = "Qm" + cls._bytes_to_base58(multihash)[:44]
+        cid = cls._bytes_to_base58(multihash)  # CIDv0 réel : 46 caractères, commence par Qm
 
         # Stockage en mémoire
         cls.store[cid] = {
