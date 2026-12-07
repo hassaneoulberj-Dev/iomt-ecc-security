@@ -38,12 +38,6 @@ from tkinter import messagebox
 
 try:
     import customtkinter as ctk
-except ImportError:
-    os.system("pip install customtkinter -q")
-    import customtkinter as ctk
-
-# Cryptographie ECC
-try:
     from cryptography.hazmat.primitives.asymmetric.ec import (
         generate_private_key, SECP256K1, SECP384R1, SECP521R1, ECDH
     )
@@ -51,41 +45,19 @@ try:
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     from cryptography.hazmat.backends import default_backend
-except ImportError:
-    os.system("pip install cryptography -q")
-    from cryptography.hazmat.primitives.asymmetric.ec import (
-        generate_private_key, SECP256K1, SECP384R1, SECP521R1, ECDH
-    )
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-    from cryptography.hazmat.backends import default_backend
-
-# Intelligence Artificielle
-try:
     import numpy as np
     from sklearn.tree import DecisionTreeClassifier
     from sklearn.preprocessing import LabelEncoder
-except ImportError:
-    os.system("pip install scikit-learn numpy -q")
-    import numpy as np
-    from sklearn.tree import DecisionTreeClassifier
-    from sklearn.preprocessing import LabelEncoder
-
-# Graphiques
-try:
     import matplotlib
     matplotlib.use("TkAgg")
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
     import matplotlib.patches as mpatches
-except ImportError:
-    os.system("pip install matplotlib -q")
-    import matplotlib
-    matplotlib.use("TkAgg")
-    import matplotlib.pyplot as plt
-    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-    import matplotlib.patches as mpatches
+except ImportError as erreur:
+    # Pas d'installation automatique : elle pourrait viser un autre interpréteur
+    # que celui en cours et modifier l'environnement sans accord.
+    sys.exit(f"Dépendance manquante ({erreur.name}). Installez-les avec :\n"
+             f"  {sys.executable} -m pip install -r requirements.txt")
 
 # -----------------------------------------------------------------------------
 # CONFIGURATION DU THÈME (Clair - Light Mode)
@@ -253,33 +225,35 @@ class ECCCrypto:
             "temps_chiffrement_ms": round(temps, 3),
             "taille_claire": len(texte_bytes),
             "taille_chiffree": len(ciphertext),
-            "_raw": {
-                "cle_ephemere": cle_ephemere,
-                "nonce": nonce,
-                "tag": tag,
-                "ciphertext": ciphertext,
-            }
         }
 
     def dechiffrer(self, resultat_chiffrement):
+        """Déchiffre à partir des seules données transmises (clé éphémère publique,
+        nonce, tag, texte chiffré). Lève InvalidTag si le paquet a été modifié."""
         if not self.cle_privee:
             raise RuntimeError("Clé privée manquante.")
         t0 = time.perf_counter()
-        raw = resultat_chiffrement["_raw"]
-        secret = self.cle_privee.exchange(ECDH(), raw["cle_ephemere"].public_key())
+        cle_ephemere_pub = serialization.load_pem_public_key(
+            resultat_chiffrement["cle_ephemere_pem"].encode(), backend=self.backend)
+        if cle_ephemere_pub.curve.name != self.courbe.name:
+            raise ValueError("Clé éphémère incompatible avec la courbe du destinataire.")
+        nonce = bytes.fromhex(resultat_chiffrement["nonce_hex"])
+        tag = bytes.fromhex(resultat_chiffrement["tag_hex"])
+        ciphertext = base64.b64decode(resultat_chiffrement["ciphertext_b64"])
+        secret = self.cle_privee.exchange(ECDH(), cle_ephemere_pub)
         hkdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
                     info=b"IoMT-ECC-v1", backend=self.backend)
         cle_aes = hkdf.derive(secret)
         decryptor = Cipher(algorithms.AES(cle_aes),
-                           modes.GCM(raw["nonce"], raw["tag"]),
+                           modes.GCM(nonce, tag),
                            backend=self.backend).decryptor()
-        texte_dechiffre = (decryptor.update(raw["ciphertext"]) +
+        texte_dechiffre = (decryptor.update(ciphertext) +
                            decryptor.finalize()).decode("utf-8")
         temps = (time.perf_counter() - t0) * 1000
         return {
             "texte_dechiffre": texte_dechiffre,
             "temps_dechiffrement_ms": round(temps, 3),
-            "verifie": (texte_dechiffre == resultat_chiffrement["texte_clair"]),
+            "verifie": (texte_dechiffre == resultat_chiffrement.get("texte_clair")),
         }
 
 # -----------------------------------------------------------------------------
@@ -375,7 +349,7 @@ class SimulateurIPFS:
         contenu = donnees.encode("utf-8")
         sha = hashlib.sha256(contenu).digest()
         multihash = bytes([0x12, 0x20]) + sha
-        cid = "Qm" + cls._to_base58(multihash)[:44]
+        cid = cls._to_base58(multihash)  # CIDv0 réel : 46 caractères, commence par Qm
         cls.stockage[cid] = {
             "contenu": donnees,
             "nom": nom_fichier,

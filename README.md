@@ -9,7 +9,7 @@ Auteurs indiqués dans le projet original : **OULBERJ Hassane et HASKOUK Soufian
 - `src/iomt_ecc_app.py` : interface sombre, recommandation par arbre de décision, régression et comparaison ECC/RSA. Point d’entrée proposé car documenté par le README original.
 - `src/Simulation.py` : variante claire avec interface en français et recommandation par arbre de décision.
 
-Les deux programmes sont conservés sans modification ; la version finale à présenter reste au choix des auteurs.
+Les deux programmes partagent les mêmes corrections du cœur cryptographique (voir ci-dessous) ; la version finale à présenter reste au choix des auteurs.
 
 ## Installation Windows
 
@@ -29,7 +29,15 @@ Pour la variante claire :
 .\.venv\Scripts\python.exe src\Simulation.py
 ```
 
-Le fichier requirements.txt original est conservé. Installer les dépendances avant de lancer la variante claire : elle comporte des tentatives d’installation automatique en cas d’import manquant.
+Installer les dépendances avant de lancer l’une ou l’autre interface. En cas d’import manquant, la variante claire affiche la commande d’installation au lieu de lancer `pip` automatiquement.
+
+Sous Linux ou macOS :
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python src/iomt_ecc_app.py
+```
 
 Aucun serveur MySQL, compte IPFS ou fichier de données externe n’est nécessaire. Les capteurs et données d’entraînement sont simulés.
 
@@ -46,9 +54,19 @@ Aucun serveur MySQL, compte IPFS ou fichier de données externe n’est nécessa
 
 Le code combine ECDH, HKDF-SHA256 et AES-256-GCM. Trois courbes sont disponibles : secp256k1, secp384r1 et secp521r1.
 
-Il s’agit d’une démonstration pédagogique : l’interface expose des clés et des valeurs intermédiaires pour expliquer les étapes. Le paquet utilisé pour déchiffrer contient des objets Python en mémoire ; ce n’est pas un protocole de transfert autonome entre deux machines.
+Il s’agit d’une démonstration pédagogique : l’interface expose des clés et des valeurs intermédiaires pour expliquer les étapes.
 
-IPFS est simulé par un dictionnaire en mémoire. Les liens de passerelle affichés ne prouvent aucune publication sur le réseau. Dans la version sombre, la fabrication du CID ajoute un préfixe Qm à une chaîne déjà encodée puis la tronque ; ces identifiants ne doivent pas être présentés comme des CID IPFS interopérables.
+Le déchiffrement n’utilise que les champs réellement transmis : clé éphémère **publique** (PEM), nonce, tag et texte chiffré. La clé éphémère privée n’est plus conservée dans le paquet (elle permettait auparavant à quiconque détenant le paquet de recalculer le secret). Un paquet modifié est rejeté par `InvalidTag`, une clé éphémère d’une autre courbe par `ValueError`.
+
+IPFS est simulé par un dictionnaire en mémoire. Les liens de passerelle affichés ne prouvent aucune publication sur le réseau. Les identifiants sont désormais de vrais CIDv0 (Base58 du multihash `0x12 0x20` + SHA-256, 46 caractères), mais le découpage en blocs d’IPFS n’est pas reproduit : un même fichier ajouté avec `ipfs add` peut obtenir un CID différent.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Les tests vérifient, pour les deux interfaces et les trois courbes, le chiffrement/déchiffrement à partir d’un paquet sérialisé en JSON, le rejet d’un paquet modifié ou d’un autre destinataire, et le format des CID. Ils sont exécutés par GitHub Actions à chaque push.
 
 L’IA apprend sur des données synthétiques et des règles prédéfinies : elle ne constitue pas une validation clinique ou une preuve d’optimalité cryptographique. Les comparaisons de performances sont pédagogiques et ne suffisent pas à conclure à un niveau de sécurité équivalent entre ECC et RSA.
 

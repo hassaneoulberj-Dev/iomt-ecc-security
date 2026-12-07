@@ -8,4 +8,11 @@
 
 Les fenêtres graphiques n’ont pas été testées, ni le parcours complet, l’installation dans un environnement neuf, la précision des modèles ou la pertinence des benchmarks. Ces tests ciblés ne sont pas un audit de sécurité.
 
-Les scripts Python originaux ne sont pas modifiés. Le README original reste dans documents-a-verifier/App/README.md.
+Le README original reste dans documents-a-verifier/App/README.md.
+
+## Corrections ultérieures
+
+- Déchiffrement à partir des seuls champs transmis ; la clé éphémère privée n’est plus stockée dans le résultat de chiffrement.
+- CID IPFS simulés conformes au format CIDv0 (auparavant préfixe `Qm` doublé puis tronqué).
+- Suppression des installations `pip` automatiques dans `Simulation.py`.
+- Sept tests automatiques (`tests/test_crypto.py`) exécutés en CI ; l’interface graphique n’est pas lancée par ces tests.
